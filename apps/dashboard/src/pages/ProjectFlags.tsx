@@ -9,7 +9,6 @@ import { CreateFlagDialog } from "@/components/flags/CreateFlagDialog"
 import { EditFlagDialog } from "@/components/flags/EditFlagDialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/context/AuthContext"
 import { cn } from "@/lib/utils"
@@ -35,13 +34,11 @@ export default function ProjectFlags() {
   >({
     key: "",
     enabled: false,
-    rolloutPercentage: 0,
     usersInput: "",
     segmentsInput: [],
   })
 
   const [editFlag, setEditFlag] = useState<FlagType | null>(null)
-  const [editRollout, setEditRollout] = useState(0)
   const [editEnabled, setEditEnabled] = useState(false)
   const [editUsersInput, setEditUsersInput] = useState("")
   const [editSegmentsInput, setEditSegmentsInput] = useState<string[]>([])
@@ -82,13 +79,12 @@ export default function ProjectFlags() {
       const flag = await api.createFlag(projectId, {
         key: form.key,
         enabled: form.enabled,
-        rolloutPercentage: form.rolloutPercentage ?? 0,
         ...(users.length > 0 && { users }),
         ...(form.segmentsInput.length > 0 && { segments: form.segmentsInput }),
       })
       setFlags((prev) => [flag, ...prev])
       setDialogOpen(false)
-      setForm({ key: "", enabled: false, rolloutPercentage: 0, usersInput: "", segmentsInput: [] })
+      setForm({ key: "", enabled: false, usersInput: "", segmentsInput: [] })
       toast.success("Flag created")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create flag")
@@ -115,25 +111,8 @@ export default function ProjectFlags() {
     }
   }
 
-  async function handleRolloutChange(flagId: string, value: number[]) {
-    if (!projectId || value.length === 0) return
-    const v = value[0]
-
-    // Optimistic update
-    setFlags((prev) => prev.map((f) => (f.id === flagId ? { ...f, rolloutPercentage: v } : f)))
-
-    try {
-      const updated = await api.updateFlag(projectId, flagId, { rolloutPercentage: v })
-      setFlags((prev) => prev.map((f) => (f.id === updated.id ? updated : f)))
-    } catch {
-      loadFlagsAndSegments()
-      toast.error("Failed to set rollout")
-    }
-  }
-
   function openEdit(flag: FlagType) {
     setEditFlag(flag)
-    setEditRollout(flag.rolloutPercentage)
     setEditEnabled(flag.enabled)
     setEditUsersInput((flag.users ?? []).join("\n"))
     setEditSegmentsInput(flag.segments ?? [])
@@ -148,7 +127,6 @@ export default function ProjectFlags() {
       const users = parseUsersInput(editUsersInput)
       const updated = await api.updateFlag(projectId, editFlag.id, {
         enabled: editEnabled,
-        rolloutPercentage: editRollout,
         users,
         segments: editSegmentsInput,
       })
@@ -283,7 +261,7 @@ export default function ProjectFlags() {
           {/* Custom animated list */}
           <AnimatePresence initial={false}>
             {filteredFlags.map((flag, idx) => {
-              const isActive = flag.enabled && flag.rolloutPercentage > 0
+              const isActive = flag.enabled
               return (
                 <motion.div
                   layout
@@ -393,41 +371,21 @@ export default function ProjectFlags() {
                       )}
                     </div>
 
-                    {/* Rollout */}
-                    <div className="flex flex-col gap-2 w-full lg:w-48 xl:w-64 max-w-[200px]">
-                      <div className="flex justify-between items-center text-[10px] font-semibold uppercase tracking-widest text-white/40">
-                        <span>Traffic</span>
-                        <span className="text-white/70 font-mono tracking-normal">
-                          {flag.rolloutPercentage}%
-                        </span>
-                      </div>
-                      {canEditFlags ? (
-                        <div className="relative pt-1 flex items-center group/slider">
-                          <Slider
-                            disabled={!flag.enabled}
-                            value={[flag.rolloutPercentage]}
-                            onValueChange={(value) => handleRolloutChange(flag.id, value)}
-                            max={100}
-                            step={1}
-                            className={cn(
-                              "transition-opacity",
-                              !flag.enabled && "opacity-40 grayscale"
-                            )}
-                          />
-                        </div>
-                      ) : (
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-white/10 mt-1">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all duration-500",
-                              flag.enabled
-                                ? "bg-violet-500 shadow-[0_0_10px_rgba(139,92,246,0.5)]"
-                                : "bg-white/20"
-                            )}
-                            style={{ width: `${flag.rolloutPercentage}%` }}
-                          />
-                        </div>
-                      )}
+                    {/* Audience */}
+                    <div className="flex flex-col gap-2 min-w-[7rem]">
+                      <span className="text-[10px] font-semibold uppercase tracking-widest text-white/40">
+                        Audience
+                      </span>
+                      <span
+                        className={cn(
+                          "text-xs font-medium",
+                          flag.enabled ? "text-white/70" : "text-white/40"
+                        )}
+                      >
+                        {flag.users?.length || flag.segments?.length
+                          ? "Targeted users only"
+                          : "Everyone"}
+                      </span>
                     </div>
 
                     {/* Actions */}
@@ -462,14 +420,11 @@ export default function ProjectFlags() {
       )}
 
       {/* Edit Dialog */}
-      {/* Edit Dialog */}
       <EditFlagDialog
         flag={editFlag}
         onOpenChange={(open) => !open && setEditFlag(null)}
         editEnabled={editEnabled}
         setEditEnabled={setEditEnabled}
-        editRollout={editRollout}
-        setEditRollout={setEditRollout}
         editSegmentsInput={editSegmentsInput}
         segments={segments}
         onToggleSegment={toggleSegmentSelection}
