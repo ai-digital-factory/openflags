@@ -52,7 +52,7 @@ describe("GET /projects/:idOrSlug/flags", () => {
 })
 
 describe("POST /projects/:id/flags", () => {
-  test("creates flag and returns 201 with body", async () => {
+  test("creates flag and returns 201 with body; untargeted flags serve everyone", async () => {
     const db = setupDb()
     const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
       key: "new_feature",
@@ -63,9 +63,20 @@ describe("POST /projects/:id/flags", () => {
     expect(result.body).toMatchObject({
       key: "new_feature",
       enabled: true,
-      rolloutPercentage: 50,
+      rolloutPercentage: 100,
     })
     expect((result.body as { id: string }).id).toBeDefined()
+  })
+
+  test("targeted flags serve only their users", async () => {
+    const db = setupDb()
+    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+      key: "targeted",
+      enabled: true,
+      users: ["user-1"],
+    })
+    expect(result.status).toBe(201)
+    expect(result.body).toMatchObject({ rolloutPercentage: 0, users: ["user-1"] })
   })
 
   test("returns 400 when key is missing", async () => {
@@ -114,7 +125,7 @@ describe("PATCH /projects/:id/flags/:flagId", () => {
 
     const result = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, {
       enabled: true,
-      rolloutPercentage: 100,
+      rolloutPercentage: 30,
     })
     expect(result.status).toBe(200)
     expect(result.body).toMatchObject({
@@ -122,6 +133,25 @@ describe("PATCH /projects/:id/flags/:flagId", () => {
       enabled: true,
       rolloutPercentage: 100,
     })
+  })
+
+  test("targeting users switches to targeted-only, clearing them serves everyone", async () => {
+    const db = setupDb()
+    const created = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, { key: "t" })
+    const id = (created.body as { id: string }).id
+
+    const targeted = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, {
+      users: ["user-1"],
+    })
+    expect(targeted.body).toMatchObject({ rolloutPercentage: 0, users: ["user-1"] })
+
+    const toggled = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, {
+      enabled: true,
+    })
+    expect(toggled.body).toMatchObject({ enabled: true, rolloutPercentage: 0 })
+
+    const everyone = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, { users: [] })
+    expect(everyone.body).toMatchObject({ enabled: true, rolloutPercentage: 100 })
   })
 
   test("returns 404 when flag id does not exist", async () => {

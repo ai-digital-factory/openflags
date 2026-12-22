@@ -1,5 +1,4 @@
 import * as Form from "@radix-ui/react-form"
-import { motion } from "framer-motion"
 import { CheckCircle2 } from "lucide-react"
 
 import type { CreateFlagInput, Segment } from "@/api"
@@ -13,7 +12,6 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { TextFieldRoot, TextFieldLabel, TextFieldInput } from "@/components/ui/text-field"
 import { cn } from "@/lib/utils"
@@ -86,27 +84,6 @@ export function CreateFlagDialog({
                 onCheckedChange={(checked: boolean) => setForm((p) => ({ ...p, enabled: checked }))}
               />
             </div>
-            {form.enabled && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                className="space-y-3 pt-4 border-t border-white/5"
-              >
-                <div className="flex justify-between items-center">
-                  <Label className="text-white">Percentage Rollout</Label>
-                  <span className="inline-flex h-6 w-10 items-center justify-center rounded-md bg-white/10 text-xs font-semibold tabular-nums text-white">
-                    {form.rolloutPercentage ?? 0}%
-                  </span>
-                </div>
-                <Slider
-                  value={[form.rolloutPercentage ?? 0]}
-                  onValueChange={(v) => setForm((p) => ({ ...p, rolloutPercentage: v[0] ?? 0 }))}
-                  max={100}
-                  step={1}
-                  className="pt-2"
-                />
-              </motion.div>
-            )}
           </div>
 
           {segments.length > 0 && (

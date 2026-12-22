@@ -7,6 +7,16 @@ import * as auth from "./auth.js"
 import { rowToFlag, type FlagRow } from "./db.js"
 import { getProjectById, getProjectBySlug } from "./projects.js"
 
+/**
+ * Flags are a simple on/off toggle: there is no traffic slider.
+ * When on, a flag with no targeted users or segments serves everyone (100%);
+ * a flag with targeted users or segments serves only them (0%).
+ * The stored rollout is derived here so SDK evaluation stays unchanged.
+ */
+export function derivedRollout(users: string[], segments: string[] | null | undefined): number {
+  return users.length > 0 || (segments?.length ?? 0) > 0 ? 0 : 100
+}
+
 export async function handleFlagsList(
   db: Database,
   projectIdOrSlug: string
@@ -62,7 +72,7 @@ export async function handleFlagsCreate(
 
   const id = nanoid()
   const enabled = body.enabled ?? false
-  const rolloutPercentage = Math.min(100, Math.max(0, body.rolloutPercentage ?? 0))
+  const rolloutPercentage = derivedRollout(body.users ?? [], body.segments)
   const usersJson = JSON.stringify(body.users ?? [])
   const segmentsJson =
     body.segments && body.segments.length > 0 ? JSON.stringify(body.segments) : null
@@ -110,11 +120,6 @@ export async function handleFlagUpdate(
   if (!row) return { body: { error: "Flag not found" }, status: 404 }
 
   const enabled = body.enabled !== undefined ? body.enabled : row.enabled === 1
-  const rolloutPercentage =
-    body.rolloutPercentage !== undefined
-      ? Math.min(100, Math.max(0, body.rolloutPercentage))
-      : row.rollout_percentage
-
   const users =
     body.users !== undefined ? body.users : row.users ? (JSON.parse(row.users) as string[]) : []
   const usersJson = JSON.stringify(users)
@@ -123,6 +128,10 @@ export async function handleFlagUpdate(
   if (body.segments !== undefined) {
     segmentsJson = body.segments.length > 0 ? JSON.stringify(body.segments) : null
   }
+  const rolloutPercentage = derivedRollout(
+    users,
+    segmentsJson ? (JSON.parse(segmentsJson) as string[]) : null
+  )
 
   db.run(
     "UPDATE flags SET enabled = ?, rollout_percentage = ?, users = ?, segments = ? WHERE id = ?",

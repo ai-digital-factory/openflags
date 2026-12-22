@@ -1,5 +1,4 @@
 import * as Form from "@radix-ui/react-form"
-import { motion, AnimatePresence } from "framer-motion"
 import { CheckCircle2 } from "lucide-react"
 
 import type { Flag as FlagType, Segment } from "@/api"
@@ -12,7 +11,6 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
@@ -21,8 +19,6 @@ interface EditFlagDialogProps {
   onOpenChange: (open: boolean) => void
   editEnabled: boolean
   setEditEnabled: (enabled: boolean) => void
-  editRollout: number
-  setEditRollout: (rollout: number) => void
   editSegmentsInput: string[]
   segments: Segment[]
   onToggleSegment: (segmentId: string, forCreate: boolean) => void
@@ -37,8 +33,6 @@ export function EditFlagDialog({
   onOpenChange,
   editEnabled,
   setEditEnabled,
-  editRollout,
-  setEditRollout,
   editSegmentsInput,
   segments,
   onToggleSegment,
@@ -81,30 +75,6 @@ export function EditFlagDialog({
                 />
               </div>
 
-              <AnimatePresence>
-                {editEnabled && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="space-y-3 pt-4 border-t border-white/5 overflow-hidden"
-                  >
-                    <div className="flex justify-between items-center">
-                      <Label className="text-white">Percentage Rollout</Label>
-                      <span className="inline-flex h-6 w-10 items-center justify-center rounded-md bg-white/10 text-xs font-semibold tabular-nums text-white">
-                        {editRollout}%
-                      </span>
-                    </div>
-                    <Slider
-                      value={[editRollout]}
-                      onValueChange={(v) => setEditRollout(v[0] ?? 0)}
-                      max={100}
-                      step={1}
-                      className="pt-2"
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
 
             {segments.length > 0 && (
@@ -151,7 +121,7 @@ export function EditFlagDialog({
               />
               <p className="text-[11px] text-white/40 pt-1">
                 Comma or newline separated list of user IDs that will always get this feature.
-                Overrides rollout percentage.
+                When set, only these users get the flag; leave empty for everyone.
               </p>
             </div>
             <DialogFooter className="border-t border-white/5 pt-6 mt-6">
