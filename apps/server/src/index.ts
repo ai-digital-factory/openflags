@@ -126,7 +126,12 @@ const server = Bun.serve({
       }
       if (routePath === "/auth/login" && req.method === "POST") {
         const body = (await req.json()) as { email?: string; password?: string }
-        const result = await auth.login(db, body)
+        // Extract client IP from X-Forwarded-For or X-Real-IP headers (Caddy/Cloudflare)
+        const clientIp =
+          req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+          req.headers.get("x-real-ip") ||
+          undefined
+        const result = await auth.login(db, body, clientIp)
         const headers: HeadersInit = result.sessionId
           ? { "Set-Cookie": auth.setSessionCookieHeader(result.sessionId) }
           : {}
@@ -236,7 +241,7 @@ const server = Bun.serve({
           const result = await flagsProject.handleFlagsCreate(
             db,
             projectIdOrSlug,
-            authResult.user.id,
+            authResult.user,
             body
           )
           return jsonResponse(result.body, result.status)
@@ -254,7 +259,7 @@ const server = Bun.serve({
             db,
             projectId,
             flagId,
-            authResult.user.id,
+            authResult.user,
             body
           )
           return jsonResponse(result.body, result.status)
@@ -264,7 +269,7 @@ const server = Bun.serve({
             db,
             projectId,
             flagId,
-            authResult.user.id
+            authResult.user
           )
           return jsonResponse(result.body, result.status)
         }
@@ -282,7 +287,7 @@ const server = Bun.serve({
           const result = await segmentsProject.handleSegmentsList(
             db,
             projectIdOrSlug,
-            authResult.user.id
+            authResult.user
           )
           return jsonResponse(result.body, result.status)
         }
@@ -292,7 +297,7 @@ const server = Bun.serve({
           const result = await segmentsProject.handleSegmentCreate(
             db,
             projectIdOrSlug,
-            authResult.user.id,
+            authResult.user,
             body
           )
           return jsonResponse(result.body, result.status)
@@ -313,7 +318,7 @@ const server = Bun.serve({
             db,
             projectId,
             segmentId,
-            authResult.user.id,
+            authResult.user,
             body
           )
           return jsonResponse(result.body, result.status)
@@ -324,7 +329,7 @@ const server = Bun.serve({
             db,
             projectId,
             segmentId,
-            authResult.user.id
+            authResult.user
           )
           return jsonResponse(result.body, result.status)
         }

@@ -39,7 +39,7 @@ export async function inviteUser(
   const tempPassword = nanoid(24)
   const passwordHash = await Bun.password.hash(tempPassword, {
     algorithm: "argon2id",
-    memoryCost: 4,
+    memoryCost: 65536,
     timeCost: 3,
   })
   db.run("INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)", [

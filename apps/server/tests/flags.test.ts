@@ -1,10 +1,26 @@
 import { describe, expect, test } from "bun:test"
 
-import { createMemoryDb } from "../src/db.js"
+import { createMemoryDb, type UserRow } from "../src/db.js"
 import * as flagsProject from "../src/flagsProject.js"
 
 const PROJECT_ID = "proj1"
 const USER_ID = "user1"
+
+const TEST_USER: UserRow = {
+  id: USER_ID,
+  email: "test@test.com",
+  password_hash: "dummy",
+  role: "admin",
+  created_at: new Date().toISOString(),
+}
+
+const MEMBER_USER: UserRow = {
+  id: "other-user",
+  email: "other@test.com",
+  password_hash: "dummy",
+  role: "member",
+  created_at: new Date().toISOString(),
+}
 
 function setupDb() {
   const db = createMemoryDb()
@@ -35,11 +51,11 @@ describe("GET /projects/:idOrSlug/flags", () => {
 
   test("returns all flags for project", async () => {
     const db = setupDb()
-    await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+    await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, {
       key: "f1",
       enabled: true,
     })
-    await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+    await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, {
       key: "f2",
       enabled: true,
     })
@@ -54,7 +70,7 @@ describe("GET /projects/:idOrSlug/flags", () => {
 describe("POST /projects/:id/flags", () => {
   test("creates flag and returns 201 with body; untargeted flags serve everyone", async () => {
     const db = setupDb()
-    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, {
       key: "new_feature",
       enabled: true,
       rolloutPercentage: 50,
@@ -70,7 +86,7 @@ describe("POST /projects/:id/flags", () => {
 
   test("targeted flags serve only their users", async () => {
     const db = setupDb()
-    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, {
       key: "targeted",
       enabled: true,
       users: ["user-1"],
@@ -81,7 +97,7 @@ describe("POST /projects/:id/flags", () => {
 
   test("returns 400 when key is missing", async () => {
     const db = setupDb()
-    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, {
       enabled: true,
     } as import("@openflagsdev/types").CreateFlagInput)
     expect(result.status).toBe(400)
@@ -91,8 +107,8 @@ describe("POST /projects/:id/flags", () => {
   test("returns 409 when same key already exists", async () => {
     const db = setupDb()
     const body = { key: "dup", enabled: false }
-    await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, body)
-    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, body)
+    await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, body)
+    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, body)
     expect(result.status).toBe(409)
     expect(result.body).toMatchObject({ error: expect.stringContaining("already exists") })
   })
@@ -105,7 +121,7 @@ describe("POST /projects/:id/flags", () => {
       "dummy",
       "member",
     ])
-    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, "other-user", {
+    const result = await flagsProject.handleFlagsCreate(db, PROJECT_ID, MEMBER_USER, {
       key: "x",
     })
     expect(result.status).toBe(403)
@@ -116,14 +132,14 @@ describe("POST /projects/:id/flags", () => {
 describe("PATCH /projects/:id/flags/:flagId", () => {
   test("updates flag and returns 200", async () => {
     const db = setupDb()
-    const created = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+    const created = await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, {
       key: "patch_me",
       enabled: false,
       rolloutPercentage: 0,
     })
     const id = (created.body as { id: string }).id
 
-    const result = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, {
+    const result = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, TEST_USER, {
       enabled: true,
       rolloutPercentage: 30,
     })
@@ -137,26 +153,26 @@ describe("PATCH /projects/:id/flags/:flagId", () => {
 
   test("targeting users switches to targeted-only, clearing them serves everyone", async () => {
     const db = setupDb()
-    const created = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, { key: "t" })
+    const created = await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, { key: "t" })
     const id = (created.body as { id: string }).id
 
-    const targeted = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, {
+    const targeted = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, TEST_USER, {
       users: ["user-1"],
     })
     expect(targeted.body).toMatchObject({ rolloutPercentage: 0, users: ["user-1"] })
 
-    const toggled = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, {
+    const toggled = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, TEST_USER, {
       enabled: true,
     })
     expect(toggled.body).toMatchObject({ enabled: true, rolloutPercentage: 0 })
 
-    const everyone = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, USER_ID, { users: [] })
+    const everyone = await flagsProject.handleFlagUpdate(db, PROJECT_ID, id, TEST_USER, { users: [] })
     expect(everyone.body).toMatchObject({ enabled: true, rolloutPercentage: 100 })
   })
 
   test("returns 404 when flag id does not exist", async () => {
     const db = setupDb()
-    const result = await flagsProject.handleFlagUpdate(db, PROJECT_ID, "nonexistent-id", USER_ID, {
+    const result = await flagsProject.handleFlagUpdate(db, PROJECT_ID, "nonexistent-id", TEST_USER, {
       enabled: true,
     })
     expect(result.status).toBe(404)
@@ -167,12 +183,12 @@ describe("PATCH /projects/:id/flags/:flagId", () => {
 describe("DELETE /projects/:id/flags/:flagId", () => {
   test("deletes flag and returns 200", async () => {
     const db = setupDb()
-    const created = await flagsProject.handleFlagsCreate(db, PROJECT_ID, USER_ID, {
+    const created = await flagsProject.handleFlagsCreate(db, PROJECT_ID, TEST_USER, {
       key: "delete_me",
       enabled: true,
     })
     const id = (created.body as { id: string }).id
-    const result = await flagsProject.handleFlagDelete(db, PROJECT_ID, id, USER_ID)
+    const result = await flagsProject.handleFlagDelete(db, PROJECT_ID, id, TEST_USER)
     expect(result.status).toBe(200)
     expect(result.body).toEqual({ ok: true })
     const list = await flagsProject.handleFlagsList(db, PROJECT_ID)

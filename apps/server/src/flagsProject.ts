@@ -3,8 +3,9 @@ import type { Database } from "bun:sqlite"
 import type { CreateFlagInput, UpdateFlagInput } from "@openflagsdev/types"
 import { nanoid } from "nanoid"
 
-import * as auth from "./auth.js"
-import { rowToFlag, type FlagRow } from "./db.js"
+import { recordAudit } from "./auditLog.js"
+import { rowToFlag, type FlagRow, type UserRow } from "./db.js"
+import { canWriteProject } from "./projectRoles.js"
 import { getProjectById, getProjectBySlug } from "./projects.js"
 
 /**
@@ -58,14 +59,14 @@ export async function handleFlagsList(
 export async function handleFlagsCreate(
   db: Database,
   projectIdOrSlug: string,
-  userId: string,
+  user: UserRow,
   body: CreateFlagInput
 ): Promise<{ body: unknown; status: number }> {
   const project =
     (await getProjectById(db, projectIdOrSlug)) ?? (await getProjectBySlug(db, projectIdOrSlug))
   if (!project) return { body: { error: "Project not found" }, status: 404 }
   const projectId = project.id
-  if (!auth.requireCanCreateProject(db, userId)) {
+  if (!canWriteProject(db, user.id, projectId)) {
     return { body: { error: "Forbidden" }, status: 403 }
   }
   if (!body.key?.trim()) return { body: { error: "key is required" }, status: 400 }
@@ -96,21 +97,33 @@ export async function handleFlagsCreate(
   }
 
   const row = db.query("SELECT * FROM flags WHERE id = ?").get(id) as FlagRow
-  return { body: rowToFlag(row), status: 201 }
+  const flag = rowToFlag(row)
+
+  recordAudit(db, {
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "create",
+    entityType: "flag",
+    entityId: id,
+    projectId,
+    afterState: flag,
+  })
+
+  return { body: flag, status: 201 }
 }
 
 export async function handleFlagUpdate(
   db: Database,
   projectIdOrSlug: string,
   flagId: string,
-  userId: string,
+  user: UserRow,
   body: UpdateFlagInput
 ): Promise<{ body: unknown; status: number }> {
   const project =
     (await getProjectById(db, projectIdOrSlug)) ?? (await getProjectBySlug(db, projectIdOrSlug))
   if (!project) return { body: { error: "Project not found" }, status: 404 }
   const projectId = project.id
-  if (!auth.requireCanCreateProject(db, userId)) {
+  if (!canWriteProject(db, user.id, projectId)) {
     return { body: { error: "Forbidden" }, status: 403 }
   }
 
@@ -118,6 +131,8 @@ export async function handleFlagUpdate(
     .query("SELECT * FROM flags WHERE id = ? AND project_id = ?")
     .get(flagId, projectId) as FlagRow | null
   if (!row) return { body: { error: "Flag not found" }, status: 404 }
+
+  const beforeState = rowToFlag(row)
 
   const enabled = body.enabled !== undefined ? body.enabled : row.enabled === 1
   const users =
@@ -139,28 +154,54 @@ export async function handleFlagUpdate(
   )
 
   const updated = db.query("SELECT * FROM flags WHERE id = ?").get(flagId) as FlagRow
-  return { body: rowToFlag(updated), status: 200 }
+  const afterState = rowToFlag(updated)
+
+  recordAudit(db, {
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "update",
+    entityType: "flag",
+    entityId: flagId,
+    projectId,
+    beforeState,
+    afterState,
+  })
+
+  return { body: afterState, status: 200 }
 }
 
 export async function handleFlagDelete(
   db: Database,
   projectIdOrSlug: string,
   flagId: string,
-  userId: string
+  user: UserRow
 ): Promise<{ body: unknown; status: number }> {
   const project =
     (await getProjectById(db, projectIdOrSlug)) ?? (await getProjectBySlug(db, projectIdOrSlug))
   if (!project) return { body: { error: "Project not found" }, status: 404 }
   const projectId = project.id
-  if (!auth.requireCanCreateProject(db, userId)) {
+  if (!canWriteProject(db, user.id, projectId)) {
     return { body: { error: "Forbidden" }, status: 403 }
   }
 
   const row = db
-    .query("SELECT id FROM flags WHERE id = ? AND project_id = ?")
-    .get(flagId, projectId)
+    .query("SELECT * FROM flags WHERE id = ? AND project_id = ?")
+    .get(flagId, projectId) as FlagRow | null
   if (!row) return { body: { error: "Flag not found" }, status: 404 }
 
+  const beforeState = rowToFlag(row)
+
   db.run("DELETE FROM flags WHERE id = ?", [flagId])
+
+  recordAudit(db, {
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "delete",
+    entityType: "flag",
+    entityId: flagId,
+    projectId,
+    beforeState,
+  })
+
   return { body: { ok: true }, status: 200 }
 }

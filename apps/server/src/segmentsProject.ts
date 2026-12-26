@@ -4,8 +4,9 @@ import type { CreateSegmentInput, UpdateSegmentInput } from "@openflagsdev/types
 import { Segment } from "@openflagsdev/types"
 import { nanoid } from "nanoid"
 
-import type { SegmentRow } from "./db.js"
-import * as auth from "./auth.js"
+import { recordAudit } from "./auditLog.js"
+import type { SegmentRow, UserRow } from "./db.js"
+import { canReadProject, canWriteProject } from "./projectRoles.js"
 import { getProjectById, getProjectBySlug } from "./projects.js"
 
 function rowToSegment(row: SegmentRow): Segment {
@@ -21,13 +22,13 @@ function rowToSegment(row: SegmentRow): Segment {
 export async function handleSegmentsList(
   db: Database,
   projectIdOrSlug: string,
-  userId: string
+  user: UserRow
 ): Promise<{ body: unknown; status: number }> {
   const project =
     (await getProjectById(db, projectIdOrSlug)) ?? (await getProjectBySlug(db, projectIdOrSlug))
   if (!project) return { body: { error: "Project not found" }, status: 404 }
 
-  if (!auth.requireCanCreateProject(db, userId)) {
+  if (!canReadProject(db, user.id, project.id)) {
     return { body: { error: "Forbidden" }, status: 403 }
   }
 
@@ -41,14 +42,14 @@ export async function handleSegmentsList(
 export async function handleSegmentCreate(
   db: Database,
   projectIdOrSlug: string,
-  userId: string,
+  user: UserRow,
   body: CreateSegmentInput
 ): Promise<{ body: unknown; status: number }> {
   const project =
     (await getProjectById(db, projectIdOrSlug)) ?? (await getProjectBySlug(db, projectIdOrSlug))
   if (!project) return { body: { error: "Project not found" }, status: 404 }
 
-  if (!auth.requireCanCreateProject(db, userId)) {
+  if (!canWriteProject(db, user.id, project.id)) {
     return { body: { error: "Forbidden" }, status: 403 }
   }
 
@@ -66,21 +67,33 @@ export async function handleSegmentCreate(
   ])
 
   const row = db.query("SELECT * FROM segments WHERE id = ?").get(id) as SegmentRow
-  return { body: rowToSegment(row), status: 201 }
+  const segment = rowToSegment(row)
+
+  recordAudit(db, {
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "create",
+    entityType: "segment",
+    entityId: id,
+    projectId: project.id,
+    afterState: segment,
+  })
+
+  return { body: segment, status: 201 }
 }
 
 export async function handleSegmentUpdate(
   db: Database,
   projectIdOrSlug: string,
   segmentId: string,
-  userId: string,
+  user: UserRow,
   body: UpdateSegmentInput
 ): Promise<{ body: unknown; status: number }> {
   const project =
     (await getProjectById(db, projectIdOrSlug)) ?? (await getProjectBySlug(db, projectIdOrSlug))
   if (!project) return { body: { error: "Project not found" }, status: 404 }
 
-  if (!auth.requireCanCreateProject(db, userId)) {
+  if (!canWriteProject(db, user.id, project.id)) {
     return { body: { error: "Forbidden" }, status: 403 }
   }
 
@@ -89,6 +102,8 @@ export async function handleSegmentUpdate(
     .get(segmentId, project.id) as SegmentRow | null
 
   if (!row) return { body: { error: "Segment not found" }, status: 404 }
+
+  const beforeState = rowToSegment(row)
 
   const name = body.name !== undefined ? body.name.trim() : row.name
   if (!name) return { body: { error: "name cannot be empty" }, status: 400 }
@@ -100,28 +115,54 @@ export async function handleSegmentUpdate(
   db.run("UPDATE segments SET name = ?, users = ? WHERE id = ?", [name, usersJson, segmentId])
 
   const updated = db.query("SELECT * FROM segments WHERE id = ?").get(segmentId) as SegmentRow
-  return { body: rowToSegment(updated), status: 200 }
+  const afterState = rowToSegment(updated)
+
+  recordAudit(db, {
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "update",
+    entityType: "segment",
+    entityId: segmentId,
+    projectId: project.id,
+    beforeState,
+    afterState,
+  })
+
+  return { body: afterState, status: 200 }
 }
 
 export async function handleSegmentDelete(
   db: Database,
   projectIdOrSlug: string,
   segmentId: string,
-  userId: string
+  user: UserRow
 ): Promise<{ body: unknown; status: number }> {
   const project =
     (await getProjectById(db, projectIdOrSlug)) ?? (await getProjectBySlug(db, projectIdOrSlug))
   if (!project) return { body: { error: "Project not found" }, status: 404 }
 
-  if (!auth.requireCanCreateProject(db, userId)) {
+  if (!canWriteProject(db, user.id, project.id)) {
     return { body: { error: "Forbidden" }, status: 403 }
   }
 
   const row = db
-    .query("SELECT id FROM segments WHERE id = ? AND project_id = ?")
-    .get(segmentId, project.id)
+    .query("SELECT * FROM segments WHERE id = ? AND project_id = ?")
+    .get(segmentId, project.id) as SegmentRow | null
   if (!row) return { body: { error: "Segment not found" }, status: 404 }
 
+  const beforeState = rowToSegment(row)
+
   db.run("DELETE FROM segments WHERE id = ?", [segmentId])
+
+  recordAudit(db, {
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "delete",
+    entityType: "segment",
+    entityId: segmentId,
+    projectId: project.id,
+    beforeState,
+  })
+
   return { body: { ok: true }, status: 200 }
 }
